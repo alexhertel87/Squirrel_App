@@ -184,8 +184,12 @@ export function DashboardTools() {
   return (
     <section className="externalBrain" id="get-squirrelly" aria-label="Do this next and quick capture">
       <form className="squirrelCapture" onSubmit={submitCapture}>
-        <label><span className="eyebrow">Quick Capture</span><input id="squirrelly-capture" value={capture} onChange={(event) => setCapture(event.target.value)} placeholder="Buy toothpaste, exam Friday, ask Lee about dinner…" /></label>
-        <div className="captureActions"><button type="submit">Save To Inbox</button><button className="quietButton voiceButton" type="button" aria-label={listening ? "Listening for a voice capture" : "Use voice capture"} aria-pressed={listening} title="Use voice capture" onClick={voiceCapture}><Mic aria-hidden="true" /><span>{listening ? "Listening…" : "Use Voice"}</span></button></div>
+        <label className="eyebrow" htmlFor="squirrelly-capture">Quick Capture</label>
+        <div className="captureInputGroup">
+          <input id="squirrelly-capture" value={capture} onChange={(event) => setCapture(event.target.value)} placeholder="Add a task, note, or reminder" />
+          <button className="quietButton voiceButton" type="button" aria-label={listening ? "Listening for a voice capture" : "Use voice capture"} aria-pressed={listening} title="Use voice capture" onClick={voiceCapture}><Mic aria-hidden="true" /></button>
+        </div>
+        <div className="captureActions"><button type="submit">Save To Inbox</button></div>
         <small><strong>Save first and organize later.</strong> Tasks, reminders, notes, and distracting thoughts all go into the same private inbox.</small>
       </form>
       {message && <p className="brainMessage" role="status">{message}</p>}
@@ -217,7 +221,7 @@ export function DashboardTools() {
           {planItems.map((item) => (
             <label className="planTask" key={item.id}>
               <input
-                checked={false}
+                checked={item.id === suggestion.id}
                 name="plan-for-today"
                 onChange={() => {
                   setSmartSuggestions([item, ...rankedCandidates.filter((candidate) => candidate.id !== item.id)]);

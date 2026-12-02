@@ -51,6 +51,10 @@ test("server-renders the protected Squirrel dashboard for a signed-in user", asy
   assert.match(html, /Save tasks and reminders before you forget them\./);
   assert.match(html, /Tasks, schedules, medications, classes, files, and reminders in one place\./);
   assert.match(html, /Quick Capture/);
+  assert.match(html, /aria-label="Search from the header"/);
+  assert.match(html, /href="#today" aria-current="location"/);
+  assert.match(html, /aria-label="Calendar and deadlines"/);
+  assert.match(html, /id="quick-view"[^>]+inert=""/);
   assert.match(html, /Save To Inbox/);
   assert.match(html, /Save first and organize later\./);
   assert.match(html, /Recommended Next Task/);

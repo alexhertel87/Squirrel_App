@@ -1,8 +1,8 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { CSSProperties, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { Bell, CalendarDays, GraduationCap, Headphones, Home, Search, X } from "lucide-react";
+import { CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bell, CalendarDays, GraduationCap, Headphones, Home, PanelRight, Search, X } from "lucide-react";
 import { GoogleCalendarIntegration } from "./GoogleCalendarIntegration";
 import { AccountMenu, ProfilePreferences } from "./AccountMenu";
 import { SchoolWorkspace } from "./SchoolWorkspace";
@@ -17,6 +17,13 @@ import type { ChatGPTUser } from "./chatgpt-auth";
 
 type DisplayMode = "now" | "search" | "affirmation" | "fact" | "tip" | "focus" | "reset" | "checklist";
 type TipCategory = "daily" | "momentum" | "rsd" | "rest";
+
+const navigation = [
+  { id: "today", label: "Today", icon: Home },
+  { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "school", label: "School", icon: GraduationCap },
+  { id: "settings", label: "Sensory", icon: Headphones },
+] as const;
 
 type SearchRecord = {
   id: string;
@@ -139,8 +146,56 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
   const [liveSearchResults, setLiveSearchResults] = useState<SearchRecord[]>([]);
   const [liveSearchSuggestions, setLiveSearchSuggestions] = useState<string[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const [tipCategory, setTipCategory] = useState<TipCategory>("daily");
   const [sideboxOpen, setSideboxOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState("today");
+  const drawerInput = useRef<HTMLInputElement>(null);
+  const drawerClose = useRef<HTMLButtonElement>(null);
+  const drawerTrigger = useRef<HTMLElement | null>(null);
+  const focusDrawer = useRef(false);
+
+  const openDrawer = (mode: DisplayMode, trigger: HTMLElement, moveFocus: boolean) => {
+    drawerTrigger.current = trigger;
+    setDisplayMode(mode);
+    setSideboxOpen(true);
+    if (moveFocus && sideboxOpen && displayMode === mode) {
+      (mode === "search" ? drawerInput.current : drawerClose.current)?.focus();
+    } else {
+      focusDrawer.current = moveFocus;
+    }
+  };
+
+  const closeDrawer = useCallback(() => {
+    setSideboxOpen(false);
+    drawerTrigger.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!sideboxOpen) return;
+    if (focusDrawer.current) {
+      (displayMode === "search" ? drawerInput.current : drawerClose.current)?.focus();
+      focusDrawer.current = false;
+    }
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
+      if (event.target !== drawerTrigger.current && !(event.target instanceof Node && document.getElementById("quick-view")?.contains(event.target))) return;
+      event.preventDefault();
+      closeDrawer();
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [sideboxOpen, displayMode, closeDrawer]);
+
+  useEffect(() => {
+    const syncSection = () => {
+      const hash = window.location.hash.slice(1);
+      setActiveSection(navigation.some((item) => item.id === hash) ? hash : "today");
+    };
+    syncSection();
+    window.addEventListener("hashchange", syncSection);
+    return () => window.removeEventListener("hashchange", syncSection);
+  }, []);
 
   const applyPreferences = useCallback((preferences: ProfilePreferences) => {
     setDarkMode(preferences.darkMode);
@@ -195,7 +250,10 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
 
   useEffect(() => {
     const query = searchQuery.trim();
-    if (query.length < 2) { setLiveSearchResults([]); setLiveSearchSuggestions([]); return; }
+    setLiveSearchResults([]);
+    setLiveSearchSuggestions([]);
+    setSearchError(false);
+    if (!sideboxOpen || displayMode !== "search" || query.length < 2) { setSearchLoading(false); return; }
     setSearchLoading(true);
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -205,11 +263,11 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
           setLiveSearchResults((body.results || []).map((item: { id: string; type: string; title: string; detail: string; excerpt: string; href: string }) => ({ ...item, body: item.excerpt, tags: [] })));
           setLiveSearchSuggestions(body.suggestions || []);
         })
-        .catch(() => undefined)
-        .finally(() => setSearchLoading(false));
+        .catch(() => { if (!controller.signal.aborted) setSearchError(true); })
+        .finally(() => { if (!controller.signal.aborted) setSearchLoading(false); });
     }, 250);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [searchQuery]);
+  }, [searchQuery, sideboxOpen, displayMode]);
 
   const calendarDays = useMemo(() => (now ? buildCalendarDays(now) : []), [now]);
   const monthLabel = now
@@ -254,7 +312,7 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
 
   return (
     <main
-      className="appFrame"
+      className="appFrame dashboardWorkspace"
       style={{ "--logo-gradient": `linear-gradient(90deg, ${logoStops.join(", ")})` } as CSSProperties}
     >
       <header className="topBar">
@@ -270,19 +328,24 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
         </a>
 
         <div className="headerActions">
-          <button
-            className="headerIconButton"
-            type="button"
-            aria-label="Search Squirrel!"
-            title="Search Squirrel!"
-            onClick={() => {
-              setDisplayMode("search");
-              setSideboxOpen(true);
-              window.setTimeout(() => document.querySelector<HTMLInputElement>('.sidebox input[type="search"]')?.focus(), 120);
-            }}
-          >
-            <Search aria-hidden="true" />
-          </button>
+          <form className="workspaceSearch" role="search" aria-label="Search from the header" onSubmit={(event) => {
+            event.preventDefault();
+            const input = event.currentTarget.querySelector("input");
+            if (input) openDrawer("search", input, true);
+          }}>
+            <button type="submit" aria-label="Show Search Results" title="Show search results"><Search aria-hidden="true" /></button>
+            <input
+              aria-label="Search Squirrel!"
+              aria-controls="quick-view"
+              type="search"
+              placeholder="Search tasks, notes, and more"
+              value={searchQuery}
+              onChange={(event) => {
+                setSearchQuery(event.target.value);
+                if (event.target.value.trim().length >= 2) openDrawer("search", event.currentTarget, false);
+              }}
+            />
+          </form>
           <button
             className="headerIconButton notificationButton"
             type="button"
@@ -291,7 +354,6 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
             onClick={() => document.querySelector<HTMLElement>(".attentionDeck")?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" })}
           >
             <Bell aria-hidden="true" />
-            <span className="notificationDot" aria-hidden="true" />
           </button>
           <AccountMenu user={initialUser} signOutPath={signOutPath} preferences={{ darkMode, highContrast, reducedMotion, density, textScale, colorIntensity, notificationMode, humorLevel, timerDirection }} onPreferences={applyPreferences} />
         </div>
@@ -299,23 +361,14 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
 
       <div className="dashboardShell" id="dashboard">
         <nav className="appNav" aria-label="Main navigation">
-          <a
-            href="#get-squirrelly"
-            className="active"
-            onClick={(event) => {
-              event.preventDefault();
-              scrollToCapture();
-            }}
-          >
-            <Home aria-hidden="true" />
-            <span>Today</span>
-          </a>
-          <a href="#calendar"><CalendarDays aria-hidden="true" /><span>Calendar</span></a>
-          <a href="#school"><GraduationCap aria-hidden="true" /><span>School</span></a>
-          <a href="#settings"><Headphones aria-hidden="true" /><span>Sensory</span></a>
+          {navigation.map(({ id, label, icon: Icon }) => (
+            <a key={id} href={`#${id}`} aria-current={activeSection === id ? "location" : undefined} className={activeSection === id ? "active" : undefined}>
+              <Icon aria-hidden="true" /><span>{label}</span>
+            </a>
+          ))}
         </nav>
 
-        <section className="dashboardContent" aria-label="Squirrel! dashboard preview">
+        <section className="dashboardContent" aria-label="Squirrel! dashboard">
           <section className="heroPanel">
             <div>
               <h1>Choose one clear next step.</h1>
@@ -332,36 +385,26 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
             </div>
           </section>
 
+          <div className="workspaceHeading" id="today">
+            <div>
+              <h1>Today</h1>
+              {now && <p>{todayLabel} · {timeLabel}</p>}
+            </div>
+            <button className="workspaceToolsButton" type="button" aria-controls="quick-view" aria-expanded={sideboxOpen} onClick={(event) => {
+              if (sideboxOpen) closeDrawer();
+              else openDrawer("now", event.currentTarget, true);
+            }}><PanelRight aria-hidden="true" /> Quick View</button>
+          </div>
+
+          <div className="workspaceOverview">
+            <DashboardTools />
+            <aside className="workspaceContext" aria-label="Calendar and deadlines">
+              <TimeCompass />
+              <AttentionDeck />
+            </aside>
+          </div>
+
           <DailyCalibration />
-
-          <DashboardTools />
-
-          <TimeCompass />
-
-          <AttentionDeck />
-
-          <section className="summaryGrid" aria-label="Today summary">
-            <article className="summaryCard">
-              <span>Medication</span>
-              <strong>Private log</strong>
-              <p>check-ins stay attached to your account</p>
-            </article>
-            <article className="summaryCard">
-              <span>Tasks</span>
-              <strong>Task inbox</strong>
-              <p>saved tasks, reminders, and notes</p>
-            </article>
-            <article className="summaryCard">
-              <span>Today</span>
-              <strong>{todayLabel}</strong>
-              <p>{timeLabel} local time</p>
-            </article>
-            <article className="summaryCard">
-              <span>Calendar</span>
-              <strong>Google</strong>
-              <p>View and update plans in one place.</p>
-            </article>
-          </section>
 
           <GoogleCalendarIntegration
             monthLabel={monthLabel}
@@ -399,14 +442,14 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
           </section>
         </section>
 
-        <aside className={`sidebox${sideboxOpen ? " sideboxOpen" : ""}`} aria-label="Quick View" aria-hidden={!sideboxOpen}>
+        <aside id="quick-view" className={`sidebox${sideboxOpen ? " sideboxOpen" : ""}`} aria-label="Quick View" aria-hidden={!sideboxOpen} inert={!sideboxOpen}>
           <div className="sideboxHeader">
             <div>
               <p className="eyebrow">Dashboard Tools</p>
               <h2>Quick View</h2>
               <p>Choose one type of information to view without leaving the dashboard.</p>
             </div>
-            <button className="drawerClose" type="button" aria-label="Close Quick View" onClick={() => setSideboxOpen(false)}><X aria-hidden="true" /></button>
+            <button className="drawerClose" ref={drawerClose} type="button" aria-label="Close Quick View" onClick={closeDrawer}><X aria-hidden="true" /></button>
           </div>
 
           <label className="field">
@@ -437,6 +480,7 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
               <label className="field">
                 <span>Search Squirrel!</span>
                 <input
+                  ref={drawerInput}
                   list="search-suggestions"
                   onChange={(event) => setSearchQuery(event.target.value)}
                   placeholder='Ask "What dosage was I on last year?"'
@@ -463,16 +507,17 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
                 and internal IDs are excluded from the search index.
               </p>
 
-              <div className="searchResults">
+              <div className="searchResults" aria-live="polite">
                 {searchLoading && <p className="emptyResult">Searching your Squirrel! records…</p>}
-                {!searchLoading && searchQuery.trim() && searchResults.length === 0 && (
+                {searchError && <p className="emptyResult">Search is unavailable right now. Try again in a moment.</p>}
+                {!searchLoading && !searchError && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
                   <p className="emptyResult">No results found. Try a shorter word or a different term.</p>
                 )}
                 {!searchQuery.trim() && (
-                  <p className="emptyResult">Type what you remember. Squirrel! can handle the part where you forgot where you put it.</p>
+                  <p className="emptyResult">Search your tasks, notes, calendar, and other saved entries.</p>
                 )}
                 {searchResults.map((result) => (
-                  <a className="searchResult" href={result.href} key={result.id}>
+                  <a className="searchResult" href={result.href} key={result.id} onClick={() => setSideboxOpen(false)}>
                     <span>{result.type}</span>
                     <strong>{result.title}</strong>
                     <small>{result.detail}</small>
