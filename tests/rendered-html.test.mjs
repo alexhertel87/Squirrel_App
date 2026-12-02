@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import JSZip from "jszip";
 
 async function render(pathname = "/", headers = { accept: "text/html" }) {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
@@ -61,6 +64,7 @@ test("server-renders the protected Squirrel dashboard for a signed-in user", asy
   assert.match(html, /Starts a 25-minute timer and hides other dashboard items\./);
   assert.match(html, /Current Recommendation/);
   assert.match(html, /Assignments and events that need attention/);
+  assert.match(html, /href="#add-syllabus">Add A Syllabus/);
   assert.match(html, /I’m Stuck/);
   assert.match(html, /Task Inbox/);
   assert.match(html, /Low-Energy Day/);
@@ -76,6 +80,73 @@ test("server-renders the protected Squirrel dashboard for a signed-in user", asy
   assert.doesNotMatch(html, /Demo Mode/);
   const visibleText = html.replace(/<[^>]+>/g, " ");
   assert.doesNotMatch(visibleText, /Minimum Viable Day|Acorn Pile|one-acorn engine|next-acorn suggestion|Squirrel! Mode|Sidebox/i);
+});
+
+test("uploads and scans a course syllabus even without syllabus in its name", async (t) => {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  const migrations = new URL("../drizzle/", import.meta.url);
+  const migrationsBeforeSyllabus = readdirSync(migrations).filter((name) => /^000[0-3]_.*\.sql$/.test(name)).sort();
+  for (const name of migrationsBeforeSyllabus) {
+    sqlite.exec(readFileSync(new URL(name, migrations), "utf8"));
+  }
+  sqlite.exec(`
+    INSERT INTO terms (id, user_id, name, start_date, created_at, updated_at)
+      VALUES ('term', 'owner', 'Fall term', '2026-08-15', 1, 1);
+    INSERT INTO courses (id, user_id, term_id, name, created_at, updated_at)
+      VALUES ('course', 'owner', 'term', 'Example course', 1, 1);
+    INSERT INTO course_files (id, user_id, course_id, file_name, object_key, content_type, size_bytes, search_text, uploaded_at)
+      VALUES ('legacy', 'owner', 'course', 'syllabus.pdf', 'old', 'application/pdf', 100, 'Quiz due September 2.', 1);
+  `);
+  sqlite.exec(readFileSync(new URL("0004_label_syllabi.sql", migrations), "utf8"));
+  const stored = new Map();
+  const env = {
+    DB: { prepare: (sql) => ({
+      bind: (...params) => ({
+        all: async () => ({ results: sqlite.prepare(sql).all(...params) }),
+        first: async () => sqlite.prepare(sql).get(...params),
+        run: async () => sqlite.prepare(sql).run(...params),
+      }),
+    }) },
+    FILES: {
+      put: async (key, stream) => stored.set(key, await new Response(stream).arrayBuffer()),
+      delete: async (key) => stored.delete(key),
+    },
+    ASSETS: { fetch: async () => new Response(null, { status: 404 }) },
+  };
+  const { default: worker } = await import("../dist/server/index.js");
+  const request = (path, user = "owner", init = {}) => worker.fetch(new Request("http://localhost" + path, {
+    ...init, headers: { "oai-authenticated-user-id": user, "oai-authenticated-user-email": user + "@example.com" },
+  }), env, { waitUntil() {}, passThroughOnException() {} });
+
+  const zip = new JSZip();
+  zip.file("ppt/slides/slide1.xml", "<a:t>Project due August 28th. Quiz due 10/07.</a:t>");
+  const bytes = await zip.generateAsync({ type: "uint8array" });
+  const body = new FormData();
+  body.set("courseId", "course");
+  body.set("kind", "syllabus");
+  body.set("file", new File([bytes], "Course Outline.pptx"));
+  const upload = await request("/api/academic/files", "owner", { method: "POST", body });
+  assert.equal(upload.status, 201, await upload.clone().text());
+  assert.equal(stored.size, 1);
+
+  const school = await (await request("/api/academic")).json();
+  assert.equal(school.files.find((file) => file.fileName === "Course Outline.pptx").isSyllabus, 1);
+  assert.equal(school.files.find((file) => file.id === "legacy").isSyllabus, 0);
+  const scan = await (await request("/api/academic/syllabus-suggestions")).json();
+  assert.equal(scan.filesScanned, 2);
+  assert.ok(scan.suggestions.some((item) => item.fileName === "Course Outline.pptx" && item.dueAt === "2026-08-28T23:59"));
+  assert.ok(scan.suggestions.some((item) => item.fileName === "Course Outline.pptx" && item.dueAt === "2026-10-07T23:59"));
+  assert.ok(scan.suggestions.some((item) => item.fileName === "syllabus.pdf"));
+  assert.deepEqual(await (await request("/api/academic/syllabus-suggestions", "other-user")).json(), { suggestions: [], filesScanned: 0 });
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM assignments").get().count, 0);
+  const { title, dueAt, courseId } = scan.suggestions[0];
+  const save = await request("/api/academic", "owner", {
+    method: "POST",
+    body: JSON.stringify({ resource: "assignment", title, dueAt, courseId }),
+  });
+  assert.equal(save.status, 201, await save.clone().text());
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM assignments").get().count, 1);
 });
 
 test("calendar status stays safely unavailable until Google credentials are configured", async () => {

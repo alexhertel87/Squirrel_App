@@ -39,7 +39,7 @@ export async function GET() {
       database.prepare("SELECT id, name, start_date AS startDate, end_date AS endDate, sort_order AS sortOrder FROM terms WHERE user_id = ? ORDER BY sort_order, start_date, name").bind(user.id).all(),
       database.prepare("SELECT id, term_id AS termId, name, code, instructor, color FROM courses WHERE user_id = ? ORDER BY name").bind(user.id).all(),
       database.prepare("SELECT id, course_id AS courseId, title, due_at AS dueAt, status, notes FROM assignments WHERE user_id = ? ORDER BY due_at IS NULL, due_at, title").bind(user.id).all(),
-      database.prepare("SELECT id, course_id AS courseId, file_name AS fileName, content_type AS contentType, size_bytes AS sizeBytes, uploaded_at AS uploadedAt FROM course_files WHERE user_id = ? ORDER BY uploaded_at DESC").bind(user.id).all(),
+      database.prepare("SELECT id, course_id AS courseId, file_name AS fileName, content_type AS contentType, size_bytes AS sizeBytes, uploaded_at AS uploadedAt, is_syllabus AS isSyllabus FROM course_files WHERE user_id = ? ORDER BY uploaded_at DESC").bind(user.id).all(),
     ]);
     return appJson({
       terms: terms.results,

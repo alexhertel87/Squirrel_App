@@ -43,6 +43,7 @@ export async function POST(request: Request) {
     const bucket = requireFileBucket();
     const form = await request.formData();
     const courseId = cleanString(form.get("courseId"), 64, true)!;
+    const isSyllabus = form.get("kind") === "syllabus";
     const file = form.get("file");
     if (!(file instanceof File)) throw new AppApiError("Choose a PDF or PowerPoint file.");
     if (file.size === 0 || file.size > MAX_FILE_SIZE) {
@@ -73,8 +74,8 @@ export async function POST(request: Request) {
     });
     try {
       await database.prepare(
-        "INSERT INTO course_files (id, user_id, course_id, file_name, object_key, content_type, size_bytes, search_text, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      ).bind(id, user.id, courseId, file.name.slice(0, 220), objectKey, contentType, file.size, searchText, Date.now()).run();
+        "INSERT INTO course_files (id, user_id, course_id, file_name, object_key, content_type, size_bytes, search_text, uploaded_at, is_syllabus) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      ).bind(id, user.id, courseId, file.name.slice(0, 220), objectKey, contentType, file.size, searchText, Date.now(), Number(isSyllabus)).run();
     } catch (error) {
       await bucket.delete(objectKey);
       throw error;

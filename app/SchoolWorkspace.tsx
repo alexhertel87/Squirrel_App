@@ -24,6 +24,7 @@ export function SchoolWorkspace() {
   const [selectedTermId, setSelectedTermId] = useState("");
   const [selectedCourseId, setSelectedCourseId] = useState("");
   const [tab, setTab] = useState<"assignments" | "files">("assignments");
+  const [uploadKind, setUploadKind] = useState<"lecture" | "syllabus">("lecture");
   const [editor, setEditor] = useState<Editor>(null);
   const [viewer, setViewer] = useState<CourseFile | null>(null);
   const [message, setMessage] = useState("");
@@ -47,6 +48,20 @@ export function SchoolWorkspace() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [refresh]);
+
+  const showSyllabusUpload = useCallback(() => {
+    setTab("files");
+    setUploadKind("syllabus");
+  }, []);
+
+  useEffect(() => {
+    const openFromLink = () => {
+      if (window.location.hash === "#add-syllabus") showSyllabusUpload();
+    };
+    openFromLink();
+    window.addEventListener("hashchange", openFromLink);
+    return () => window.removeEventListener("hashchange", openFromLink);
+  }, [showSyllabusUpload]);
 
   const termCourses = useMemo(() => data.courses.filter((course) => course.termId === selectedTermId), [data.courses, selectedTermId]);
   const activeCourseId = termCourses.some((course) => course.id === selectedCourseId) ? selectedCourseId : termCourses[0]?.id ?? "";
@@ -89,11 +104,14 @@ export function SchoolWorkspace() {
     const body = new FormData();
     body.append("courseId", activeCourseId);
     body.append("file", input.files[0]);
+    body.append("kind", uploadKind);
     try {
       await readResponse(await fetch("/api/academic/files", { method: "POST", body }));
       form.reset();
       await refresh();
-      setMessage("Lecture file uploaded privately.");
+      setMessage(uploadKind === "syllabus"
+        ? "Syllabus uploaded privately."
+        : "Lecture file uploaded privately.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The file could not be uploaded.");
     } finally {
@@ -114,16 +132,20 @@ export function SchoolWorkspace() {
     } finally { setSearchingFiles(false); }
   };
 
-  if (loading) return <section className="panel schoolWorkspace" id="school"><p className="eyebrow">School & Documents</p><h2>Keep courses, assignments, and lecture files together.</h2><p>Loading your school workspace…</p></section>;
+  if (loading) return <section className="panel schoolWorkspace" id="school"><div id="add-syllabus"><p className="eyebrow">School & Documents</p><h2>Keep courses, assignments, and lecture files together.</h2><p>Loading your school workspace…</p></div></section>;
 
   return (
     <section className="panel schoolWorkspace" id="school" aria-label="Editable school workspace">
       <header className="schoolWorkspaceHeader">
         <div><p className="eyebrow">School & Documents</p><h2>Keep courses, assignments, and lecture files together.</h2><p>Organize materials by term and course, track due dates, and search text inside uploaded PDF and PowerPoint files.</p></div>
-        <button type="button" onClick={() => setEditor({ kind: "term" })}>+ New Term</button>
+        <div className="schoolHeaderActions" id="add-syllabus">
+          <button type="button" onClick={() => setEditor({ kind: "term" })}>+ New Term</button>
+          <button type="button" className="quietButton" onClick={showSyllabusUpload}>Add A Syllabus</button>
+        </div>
       </header>
 
       {message && <p className="schoolMessage" role="status">{message}</p>}
+      {uploadKind === "syllabus" && !selectedCourse && <p className="schoolMessage" role="status">Add a course before uploading its syllabus. If you have no term yet, add a term first.</p>}
 
       {data.terms.length === 0 ? (
         <div className="schoolEmpty"><strong>Add your current term.</strong><p>Then add courses, assignments, and lecture files.</p><button type="button" onClick={() => setEditor({ kind: "term" })}>Add My First Term</button></div>
@@ -154,11 +176,16 @@ export function SchoolWorkspace() {
                 <div className="academicList"><div className="listHeading"><div><h4>Assignments</h4><p>Track due dates, progress, and notes for this course.</p></div><button type="button" onClick={() => setEditor({ kind: "assignment" })}>+ Add Assignment</button></div>
                   {courseAssignments.length === 0 ? <p className="emptyResult">No assignments have been added to this course.</p> : courseAssignments.map((assignment) => <article className="academicRow" key={assignment.id}><div><strong>{assignment.title}</strong><small>{assignment.dueAt ? `Due ${new Date(assignment.dueAt).toLocaleString()}` : "No due date"}{assignment.notes ? ` · ${assignment.notes}` : ""}</small></div><span data-status={assignment.status}>{statusNames[assignment.status] || assignment.status}</span><div><button type="button" onClick={() => setEditor({ kind: "assignment", id: assignment.id })}>Edit</button><button className="dangerButton" type="button" onClick={() => remove("assignment", assignment.id, assignment.title)}>Remove</button></div></article>)}</div>
               ) : (
-                <div className="academicList"><div className="listHeading"><div><h4>Lecture repository</h4><p>PDF and PPTX, up to 25 MB each.</p></div></div>
+                <div className="academicList"><div className="listHeading"><div><h4>Course files</h4><p>PDF and PPTX, up to 25 MB each.</p></div></div>
                   <form className="repositorySearch" onSubmit={searchFiles}><label className="field"><span>Search filenames and document text</span><input type="search" value={fileQuery} onChange={(event) => setFileQuery(event.target.value)} placeholder="Filename or words inside the document" /></label><button type="submit" disabled={searchingFiles}>{searchingFiles ? "Searching…" : "Search Files"}</button></form>
                   {fileQuery.trim().length >= 2 && fileMatches.length > 0 && <section className="repositoryResults" aria-label="Repository search results"><div className="listHeading"><div><h4>Search results</h4><p>{fileMatches.length} private file{fileMatches.length === 1 ? "" : "s"} matched by filename or contents.</p></div><button className="quietButton" type="button" onClick={() => { setFileQuery(""); setFileMatches([]); }}>Clear</button></div>{fileMatches.map((file) => <article className="academicRow searchFileRow" key={file.id}><div><strong>{file.fileName}</strong><small>{file.courseCode || file.courseName} · {file.excerpt}</small></div><div className="fileRowActions"><button type="button" onClick={() => setViewer(file)}>View</button><a href={`/api/academic/files/${encodeURIComponent(file.id)}`} download={file.fileName}>Download</a></div></article>)}</section>}
-                  <form className="uploadForm" onSubmit={upload}><label><span>Choose a lecture file</span><input name="file" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" required /></label><button type="submit" disabled={uploading}>{uploading ? "Uploading…" : "Upload privately"}</button></form>
-                  {courseFiles.length === 0 ? <p className="emptyResult">No lecture files have been uploaded to this course.</p> : courseFiles.map((file) => <article className="academicRow fileRow" key={file.id}><div><strong>{file.fileName}</strong><small>{file.contentType === "application/pdf" ? "PDF" : "PowerPoint"} · {(file.sizeBytes / 1024 / 1024).toFixed(1)} MB</small></div><div className="fileRowActions"><button type="button" onClick={() => setViewer(file)}>View</button><a href={`/api/academic/files/${encodeURIComponent(file.id)}`} download={file.fileName}>Download</a><button className="dangerButton" type="button" onClick={() => removeFile(file)}>Remove</button></div></article>)}</div>
+                  <form className="uploadForm" onSubmit={upload}>
+                    <label><span>File type</span><select value={uploadKind} disabled={uploading} onChange={(event) => setUploadKind(event.target.value === "syllabus" ? "syllabus" : "lecture")}><option value="lecture">Lecture file</option><option value="syllabus">Syllabus</option></select></label>
+                    <label><span>{uploadKind === "syllabus" ? "Choose a syllabus" : "Choose a lecture file"}</span><input name="file" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" required /></label>
+                    <button type="submit" disabled={uploading}>{uploading ? "Uploading…" : uploadKind === "syllabus" ? "Upload Syllabus" : "Upload File"}</button>
+                  </form>
+                  {uploadKind === "syllabus" && <a className="syllabusLink" href="#upcoming-deadlines">Go To Deadline Scanner</a>}
+                  {courseFiles.length === 0 ? <p className="emptyResult">No files have been uploaded to this course.</p> : courseFiles.map((file) => <article className="academicRow fileRow" key={file.id}><div><strong>{file.fileName}</strong><small>{file.isSyllabus ? "Syllabus · " : ""}{file.contentType === "application/pdf" ? "PDF" : "PowerPoint"} · {(file.sizeBytes / 1024 / 1024).toFixed(1)} MB</small></div><div className="fileRowActions"><button type="button" onClick={() => setViewer(file)}>View</button><a href={`/api/academic/files/${encodeURIComponent(file.id)}`} download={file.fileName}>Download</a><button className="dangerButton" type="button" onClick={() => removeFile(file)}>Remove</button></div></article>)}</div>
               )}
             </section>
           )}

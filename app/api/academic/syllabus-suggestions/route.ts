@@ -17,9 +17,9 @@ const deadlineWords = /\b(due|exam|paper|quiz|assignment|presentation|project|mi
 const datePattern = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/gi;
 
 function localDateTime(text: string, termStart: string | null) {
-  const cleaned = text.replace(/(st|nd|rd|th)/i, "").replace(/\./g, "").trim();
+  const cleaned = text.replace(/(\d)(?:st|nd|rd|th)\b/gi, "$1").replace(/\./g, "").trim();
   const fallbackYear = Number(termStart?.slice(0, 4)) || new Date().getFullYear();
-  const hasYear = /\b\d{4}\b/.test(cleaned) || /[/-]\d{2,4}$/.test(cleaned);
+  const hasYear = /\b\d{4}\b/.test(cleaned) || /^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(cleaned);
   const parsed = new Date(hasYear ? cleaned : `${cleaned} ${fallbackYear}`);
   if (!Number.isFinite(parsed.getTime())) return null;
   return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}T23:59`;
@@ -42,8 +42,8 @@ export async function GET() {
        FROM course_files f
        JOIN courses c ON c.id = f.course_id AND c.user_id = f.user_id
        JOIN terms t ON t.id = c.term_id AND t.user_id = f.user_id
-       WHERE f.user_id = ? AND (LOWER(f.file_name) LIKE '%syllab%' OR LOWER(f.search_text) LIKE '%syllabus%')
-       ORDER BY f.uploaded_at DESC LIMIT 20`,
+       WHERE f.user_id = ? AND (f.is_syllabus = 1 OR LOWER(f.file_name) LIKE '%syllab%' OR LOWER(f.search_text) LIKE '%syllabus%')
+       ORDER BY f.is_syllabus DESC, f.uploaded_at DESC LIMIT 20`,
     ).bind(user.id).all<SyllabusRow>();
 
     const suggestions: Array<Record<string, string>> = [];

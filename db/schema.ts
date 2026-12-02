@@ -96,6 +96,7 @@ export const courseFiles = sqliteTable(
     contentType: text("content_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     searchText: text("search_text").notNull().default(""),
+    isSyllabus: integer("is_syllabus", { mode: "boolean" }).notNull().default(false),
     uploadedAt: integer("uploaded_at").notNull(),
   },
   (table) => [index("course_files_user_course_idx").on(table.userId, table.courseId)],

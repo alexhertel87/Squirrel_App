@@ -29,6 +29,13 @@
       "when": 1794613994133,
       "tag": "0003_nostalgic_puppet_master",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796241902851,
+      "tag": "0004_label_syllabi",
+      "breakpoints": true
     }
   ]
 }

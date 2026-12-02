@@ -34,25 +34,33 @@ export function AttentionDeck() {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [calendarConnected, setCalendarConnected] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [schoolCheckFailed, setSchoolCheckFailed] = useState(false);
+  const [calendarCheckFailed, setCalendarCheckFailed] = useState(false);
   const [message, setMessage] = useState("");
   const [syllabusOpen, setSyllabusOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<SyllabusSuggestion[]>([]);
   const [scanning, setScanning] = useState(false);
 
   const refresh = useCallback(async () => {
-    setLoading(true); setMessage("");
-    try {
-      const academic = await readJson<{ assignments: Assignment[]; courses: Course[] }>(await fetch("/api/academic", { cache: "no-store" }));
-      setAssignments(academic.assignments); setCourses(academic.courses);
+    setLoading(true);
+    const checkCalendar = async () => {
       const status = await readJson<{ connected: boolean }>(await fetch("/api/calendar/status", { cache: "no-store" }));
-      setCalendarConnected(status.connected);
-      if (status.connected) {
-        const calendar = await readJson<{ events: CalendarEvent[] }>(await fetch("/api/calendar/events", { cache: "no-store" }));
-        setEvents(calendar.events);
-      } else setEvents([]);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Squirrel! could not check what is coming up.");
-    } finally { setLoading(false); }
+      const calendar = status.connected
+        ? await readJson<{ events: CalendarEvent[] }>(await fetch("/api/calendar/events", { cache: "no-store" }))
+        : { events: [] };
+      return { connected: status.connected, events: calendar.events };
+    };
+    const [school, calendar] = await Promise.allSettled([
+      fetch("/api/academic", { cache: "no-store" }).then(readJson<{ assignments: Assignment[]; courses: Course[] }>),
+      checkCalendar(),
+    ]);
+    setSchoolCheckFailed(school.status === "rejected");
+    setAssignments(school.status === "fulfilled" ? school.value.assignments : []);
+    setCourses(school.status === "fulfilled" ? school.value.courses : []);
+    setCalendarCheckFailed(calendar.status === "rejected");
+    setCalendarConnected(calendar.status === "fulfilled" && calendar.value.connected);
+    setEvents(calendar.status === "fulfilled" ? calendar.value.events : []);
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -104,9 +112,11 @@ export function AttentionDeck() {
     setScanning(true); setMessage("");
     try {
       const result = await readJson<{ suggestions: SyllabusSuggestion[]; filesScanned: number }>(await fetch("/api/academic/syllabus-suggestions", { cache: "no-store" }));
-      setSuggestions(result.suggestions); setSyllabusOpen(true);
-      if (!result.filesScanned) setMessage("No syllabus files found yet. Upload one in School & Documents, then try again.");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "The syllabus scan did not finish."); }
+      if (result.filesScanned > 0) {
+        setSuggestions(result.suggestions);
+        setSyllabusOpen(true);
+      } else setMessage("No syllabi to scan yet. Add a syllabus to a course first.");
+    } catch { setMessage("Squirrel! couldn't scan your syllabi. Try again in a moment."); }
     finally { setScanning(false); }
   };
 
@@ -125,13 +135,23 @@ export function AttentionDeck() {
     soon: attention.filter((item) => item.kind === "tomorrow" || item.kind === "soon").length,
     conflicts: attention.filter((item) => item.kind === "conflict").length,
   };
+  const checkComplete = !loading && !schoolCheckFailed && !calendarCheckFailed;
 
-  return <section className="attentionDeck" aria-label="Deadlines and calendar warnings">
-    <header className="attentionHeader"><div><p className="eyebrow">Upcoming Deadlines</p><h2>Assignments and events that need attention</h2><p>Items are sorted by due date, with overdue items and schedule conflicts shown first.</p></div><div className="attentionActions"><button className="quietButton" type="button" onClick={() => void refresh()} disabled={loading}>{loading ? "Checking…" : "Check Again"}</button><button type="button" onClick={() => void scanSyllabi()} disabled={scanning}>{scanning ? "Scanning…" : "Scan Syllabus Files"}</button></div></header>
-    <div className="attentionCounts"><article><span>Today or late</span><strong>{counts.today}</strong></article><article><span>Next seven days</span><strong>{counts.soon}</strong></article><article data-alert={counts.conflicts > 0}><span>Calendar collisions</span><strong>{counts.conflicts}</strong></article></div>
-    {!calendarConnected && <p className="attentionNote">Google Calendar is not connected, so Squirrel! is only watching your course assignments right now.</p>}
+  return <section className="attentionDeck" id="upcoming-deadlines" aria-label="Deadlines and calendar warnings" aria-busy={loading}>
+    <header className="attentionHeader">
+      <div><p className="eyebrow">Upcoming Deadlines</p><h2>Assignments and events that need attention</h2></div>
+      <div className="attentionActions">
+        <button className="quietButton" type="button" onClick={() => void refresh()} disabled={loading}>{loading ? "Checking…" : "Check Again"}</button>
+        <button type="button" onClick={() => void scanSyllabi()} disabled={scanning}>{scanning ? "Scanning…" : "Scan Syllabus Files"}</button>
+        <a className="syllabusLink" href="#add-syllabus">Add A Syllabus</a>
+      </div>
+    </header>
+    {checkComplete && attention.length > 0 && <div className="attentionCounts"><article><span>Today or late</span><strong>{counts.today}</strong></article><article><span>Next seven days</span><strong>{counts.soon}</strong></article>{calendarConnected && <article data-alert={counts.conflicts > 0}><span>Calendar collisions</span><strong>{counts.conflicts}</strong></article>}</div>}
+    {!loading && schoolCheckFailed && <p className="attentionNote" role="status">School deadlines couldn't be checked. Try Check Again.</p>}
+    {!loading && calendarCheckFailed && <p className="attentionNote" role="status">Google Calendar couldn't be checked. <a className="syllabusLink" href="#calendar">Open Calendar</a></p>}
+    {checkComplete && !calendarConnected && <p className="attentionNote">Google Calendar is not connected. Only school deadlines were checked.</p>}
     {message && <p className="brainMessage" role="status">{message}</p>}
-    {!loading && attention.length === 0 ? <div className="attentionEmpty"><strong>No urgent items found.</strong><p>Add assignment due dates or connect Google Calendar to see upcoming deadlines here.</p></div> : <div className="attentionList">{attention.map((item) => <a href={item.href} className="attentionItem" data-kind={item.kind} key={item.id}><span>{item.kind === "late" ? "Late" : item.kind === "today" ? "Today" : item.kind === "tomorrow" ? "Tomorrow" : item.kind === "conflict" ? "Conflict" : "Soon"}</span><div><strong>{item.title}</strong><small>{item.detail}</small></div><em>Open</em></a>)}</div>}
+    {checkComplete && attention.length === 0 ? <p className="attentionEmpty">{calendarConnected ? "No urgent items found." : "No upcoming school deadlines found."}</p> : !loading && attention.length > 0 && <div className="attentionList">{attention.map((item) => <a href={item.href} className="attentionItem" data-kind={item.kind} key={item.id}><span>{item.kind === "late" ? "Late" : item.kind === "today" ? "Today" : item.kind === "tomorrow" ? "Tomorrow" : item.kind === "conflict" ? "Conflict" : "Soon"}</span><div><strong>{item.title}</strong><small>{item.detail}</small></div><em>Open</em></a>)}</div>}
     {syllabusOpen && <div className="modalBackdrop" role="presentation"><section className="syllabusModal" role="dialog" aria-modal="true" aria-label="Review syllabus deadlines"><div className="modalHeading"><div><p className="eyebrow">Review Before Saving</p><h2>Possible syllabus deadlines</h2><p>Squirrel! found these possible dates in your files. Check each title and date before adding it to your assignments.</p></div><button className="iconButton" type="button" aria-label="Close" onClick={() => setSyllabusOpen(false)}>×</button></div>{suggestions.length === 0 ? <div className="attentionEmpty"><strong>No deadline suggestions found.</strong><p>Text-based PDF and PowerPoint files can be searched. Scanned image-only PDFs are not supported yet.</p></div> : <div className="syllabusSuggestions">{suggestions.map((suggestion) => <article key={suggestion.id}><div><span>{suggestion.courseCode || suggestion.courseName}</span><input aria-label="Deadline title" value={suggestion.title} onChange={(event) => setSuggestions((current) => current.map((item) => item.id === suggestion.id ? { ...item, title: event.target.value } : item))} /><input aria-label="Deadline date and time" type="datetime-local" value={suggestion.dueAt} onChange={(event) => setSuggestions((current) => current.map((item) => item.id === suggestion.id ? { ...item, dueAt: event.target.value } : item))} /><small>{suggestion.excerpt}</small></div><div><button type="button" onClick={() => void addSuggestion(suggestion)}>Add Assignment</button><button className="quietButton" type="button" onClick={() => setSuggestions((current) => current.filter((item) => item.id !== suggestion.id))}>Ignore</button></div></article>)}</div>}</section></div>}
   </section>;
 }

@@ -190,7 +190,7 @@ export function SquirrelDashboard({ initialUser, signOutPath }: { initialUser: C
   useEffect(() => {
     const syncSection = () => {
       const hash = window.location.hash.slice(1);
-      setActiveSection(navigation.some((item) => item.id === hash) ? hash : "today");
+      setActiveSection(hash === "add-syllabus" ? "school" : navigation.some((item) => item.id === hash) ? hash : "today");
     };
     syncSection();
     window.addEventListener("hashchange", syncSection);

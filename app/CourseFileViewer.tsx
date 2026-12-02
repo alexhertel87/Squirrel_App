@@ -9,6 +9,7 @@ export type CourseFile = {
   contentType: string;
   sizeBytes: number;
   uploadedAt: number;
+  isSyllabus?: 0 | 1;
 };
 
 export function CourseFileViewer({ file, onClose }: { file: CourseFile; onClose: () => void }) {
