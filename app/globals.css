@@ -2274,14 +2274,14 @@ button:disabled {
 }
 
 .dashboardShell {
-  grid-template-columns: 242px minmax(0, 1fr);
+  grid-template-columns: 204px minmax(0, 1fr);
   gap: 0 36px;
   margin-top: 16px;
 }
 
 .dashboardShell > .appNav {
   top: 122px;
-  gap: 14px;
+  gap: 8px;
   min-height: calc(100vh - 122px);
   align-content: start;
   padding: 20px 12px 24px 0;
@@ -2290,17 +2290,17 @@ button:disabled {
 }
 
 .dashboardShell > .appNav a {
-  gap: 22px;
-  min-height: 64px;
-  padding: 2px 16px 0;
-  border-radius: 10px;
-  font-size: 1.65rem;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 1.0625rem;
   font-weight: 400;
 }
 
 .dashboardShell > .appNav a svg {
-  width: 33px;
-  height: 33px;
+  width: 23px;
+  height: 23px;
   flex: 0 0 auto;
   stroke-width: 1.7;
 }
@@ -2623,8 +2623,12 @@ button:disabled {
 
   .dashboardShell > .appNav a {
     gap: 10px;
-    min-height: 56px;
-    font-size: 1.1rem;
+    font-size: 1rem;
+  }
+
+  .dashboardShell > .appNav a svg {
+    width: 22px;
+    height: 22px;
   }
 
   .sidebox {
@@ -2767,13 +2771,6 @@ button:disabled {
 
   .dashboardShell > .appNav a {
     justify-content: flex-start;
-    padding-inline: 14px;
-    font-size: 1rem;
-  }
-
-  .dashboardShell > .appNav a svg {
-    width: 25px;
-    height: 25px;
   }
 
   .squirrelCapture .captureActions {
